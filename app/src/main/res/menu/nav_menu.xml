@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<menu xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <group android:checkableBehavior="single">
+        <item
+            android:id="@+id/nav_home"
+            android:icon="@android:drawable/ic_menu_mapmode"
+            android:title="Map View"
+            android:checked="true"/>
+
+        <item
+            android:id="@+id/nav_offline"
+            android:icon="@android:drawable/ic_menu_save"
+            android:title="Offline Maps" />
+    </group>
+
+    <item android:title="Settings &amp; Info">
+        <menu>
+            <item
+                android:id="@+id/nav_settings"
+                android:icon="@android:drawable/ic_menu_manage"
+                android:title="App Theme Settings" />
+
+            <!-- ADDED THIS MISSING ID -->
+            <item
+                android:id="@+id/nav_map_settings"
+                android:icon="@android:drawable/ic_menu_preferences"
+                android:title="Map Style Settings" />
+
+            <item
+                android:id="@+id/nav_about"
+                android:icon="@android:drawable/ic_menu_info_details"
+                android:title="About Vector Bhoomi" />
+        </menu>
+    </item>
+
+</menu>

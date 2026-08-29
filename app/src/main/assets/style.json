@@ -1,23 +1,19 @@
 {
   "version": 8,
-  "name": "Carto Voyager Base",
+  "name": "OpenFreeMap Liberty",
   "sources": {
-    "osm-tiles": {
-      "type": "raster",
-      "tiles": [
-        "https://basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}@2x.png"
-      ],
-      "tileSize": 256,
-      "maxzoom": 19
+    "openfreemap": {
+      "type": "vector",
+      "url": "https://tiles.openfreemap.org/planet"
     }
   },
   "layers": [
     {
-      "id": "osm-base-layer",
-      "type": "raster",
-      "source": "osm-tiles",
-      "minzoom": 0,
-      "maxzoom": 19
+      "id": "background",
+      "type": "background",
+      "paint": {
+        "background-color": "#f8f4f0"
+      }
     }
   ]
 }

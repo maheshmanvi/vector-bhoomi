@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<navigation xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/nav_graph"
+    app:startDestination="@id/mapFragment">
+
+    <!-- We will convert your MapActivity into this MapFragment later -->
+    <fragment
+        android:id="@+id/mapFragment"
+        android:name="com.example.vectorbhoomi.ui.map.MapFragment"
+        android:label="Map">
+        <action
+            android:id="@+id/action_map_to_appSettings"
+            app:destination="@id/appSettingsFragment" />
+        <action
+            android:id="@+id/action_map_to_mapSettings"
+            app:destination="@id/mapSettingsFragment" />
+    </fragment>
+
+    <fragment
+        android:id="@+id/appSettingsFragment"
+        android:name="com.example.vectorbhoomi.ui.settings.AppSettingsFragment"
+        android:label="App Settings" />
+
+    <!-- Placeholders for the next screens -->
+    <fragment
+        android:id="@+id/mapSettingsFragment"
+        android:name="com.example.vectorbhoomi.ui.settings.MapSettingsFragment"
+        android:label="Map Settings" />
+
+
+
+</navigation>
