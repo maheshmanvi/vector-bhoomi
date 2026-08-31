@@ -34,4 +34,8 @@ public interface CadastralApiService {
 
     @GET("/api/essas")
     Call<List<String>> getEssas(@Query("village") String village, @Query("survey") String survey);
+
+    // Add this to your existing CadastralApiService interface
+//    @GET
+//    Call<okhttp3.ResponseBody> getSatelliteMetadata(@Url String url);
 }

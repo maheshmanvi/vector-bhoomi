@@ -22,4 +22,9 @@ public class CadastralRepository {
     public void searchField(String village, String survey, String hissa, Callback<SearchResultDto> callback) {
         apiService.searchField(village, survey, hissa).enqueue(callback);
     }
+
+    // Fetch the map metadata
+//    public void fetchSatelliteMetadata(String fullUrl, Callback<okhttp3.ResponseBody> callback) {
+//        apiService.getSatelliteMetadata(fullUrl).enqueue(callback);
+//    }
 }

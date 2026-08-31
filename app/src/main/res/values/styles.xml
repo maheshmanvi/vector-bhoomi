@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="ThemeOverlay.App.MaterialAlertDialog" parent="ThemeOverlay.Material3.MaterialAlertDialog">
+        <!-- Tints dialog icons to match the current theme's colorOnSurface -->
+        <item name="iconTint">?attr/colorOnSurface</item>
+    </style>
+</resources>

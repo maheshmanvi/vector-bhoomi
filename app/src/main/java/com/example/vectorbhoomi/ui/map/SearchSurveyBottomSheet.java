@@ -21,7 +21,7 @@ import java.util.List;
 import dagger.hilt.android.AndroidEntryPoint;
 
 @AndroidEntryPoint
-public class SearchBottomSheetFragment extends BottomSheetDialogFragment {
+public class SearchSurveyBottomSheet extends BottomSheetDialogFragment {
 
     private SearchViewModel viewModel;
 
@@ -32,7 +32,7 @@ public class SearchBottomSheetFragment extends BottomSheetDialogFragment {
     @Nullable
     @Override
     public View onCreateView(@NonNull LayoutInflater inflater, @Nullable ViewGroup container, @Nullable Bundle savedInstanceState) {
-        return inflater.inflate(R.layout.layout_cascading_search, container, false);
+        return inflater.inflate(R.layout.layout_search_survey, container, false);
     }
 
     @Override

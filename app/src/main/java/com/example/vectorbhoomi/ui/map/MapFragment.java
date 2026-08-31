@@ -6,7 +6,8 @@ import android.content.res.Configuration;
 import android.graphics.Color;
 import android.graphics.PointF;
 import android.os.Bundle;
-import android.util.Log;
+import android.os.Handler;
+import android.os.Looper;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
@@ -26,11 +27,11 @@ import androidx.navigation.Navigation;
 
 import com.example.vectorbhoomi.R;
 import com.example.vectorbhoomi.data.local.MapSettings;
+import com.example.vectorbhoomi.data.remote.EsriMapClient;
 import com.example.vectorbhoomi.utils.GeoJsonUtils;
 import com.google.android.material.appbar.MaterialToolbar;
 import com.google.android.material.navigation.NavigationView;
 
-import org.json.JSONObject;
 import org.maplibre.android.MapLibre;
 import org.maplibre.android.camera.CameraPosition;
 import org.maplibre.android.camera.CameraUpdateFactory;
@@ -43,11 +44,6 @@ import org.maplibre.android.location.modes.RenderMode;
 import org.maplibre.android.maps.MapLibreMap;
 import org.maplibre.android.maps.MapView;
 import org.maplibre.android.maps.Style;
-import org.maplibre.android.offline.OfflineManager;
-import org.maplibre.android.offline.OfflineRegion;
-import org.maplibre.android.offline.OfflineRegionError;
-import org.maplibre.android.offline.OfflineRegionStatus;
-import org.maplibre.android.offline.OfflineTilePyramidRegionDefinition;
 import org.maplibre.android.style.layers.FillLayer;
 import org.maplibre.android.style.layers.LineLayer;
 import org.maplibre.android.style.layers.Property;
@@ -60,6 +56,9 @@ import org.maplibre.geojson.Feature;
 import java.util.List;
 
 import dagger.hilt.android.AndroidEntryPoint;
+import com.google.android.material.dialog.MaterialAlertDialogBuilder;
+
+import android.view.Gravity;
 
 @AndroidEntryPoint
 public class MapFragment extends Fragment {
@@ -78,26 +77,37 @@ public class MapFragment extends Fragment {
     private boolean isFullScreen = false;
 
     private CameraPosition savedCameraPosition;
-
     private View loadingOverlay;
+
+    // 1. ADDED: A reusable, animated loader hider with failsafe protection
+    private final Runnable hideLoaderRunnable = new Runnable() {
+        @Override
+        public void run() {
+            if (loadingOverlay != null && loadingOverlay.getVisibility() == View.VISIBLE) {
+                // Smoothly fade out the loader to prevent harsh flashing
+                loadingOverlay.animate().alpha(0f).setDuration(400).withEndAction(() -> {
+                    loadingOverlay.setVisibility(View.GONE);
+                    loadingOverlay.setAlpha(1f); // Reset alpha for the next time it shows
+                });
+            }
+        }
+    };
 
     @Nullable
     @Override
     public View onCreateView(@NonNull LayoutInflater inflater, @Nullable ViewGroup container, @Nullable Bundle savedInstanceState) {
         MapLibre.getInstance(requireContext());
-        return inflater.inflate(R.layout.activity_map, container, false); // Keep your existing layout name
+        return inflater.inflate(R.layout.activity_map, container, false);
     }
 
     @Override
     public void onViewCreated(@NonNull View view, @Nullable Bundle savedInstanceState) {
         super.onViewCreated(view, savedInstanceState);
 
-        // Scope the ViewModel to the Activity so settings persist across fragments
         viewModel = new ViewModelProvider(requireActivity()).get(CadastralViewModel.class);
 
         mapView = view.findViewById(R.id.mapView);
         mapView.onCreate(savedInstanceState);
-
         loadingOverlay = view.findViewById(R.id.loadingOverlay);
 
         setupButtons(view);
@@ -110,9 +120,37 @@ public class MapFragment extends Fragment {
             this.map = mapLibreMap;
             map.setMaxZoomPreference(19.0);
 
+            // 1. HIDE DEFAULT WATERMARKS
+            map.getUiSettings().setLogoEnabled(false);
+            map.getUiSettings().setAttributionEnabled(false);
+
+            // Enable the compass and anchor it to the bottom-right
+            map.getUiSettings().setCompassEnabled(true);
+            map.getUiSettings().setCompassGravity(Gravity.BOTTOM | Gravity.END);
+
+            // Convert DP to pixels so it scales correctly on all phone sizes
+            float density = getResources().getDisplayMetrics().density;
+            int marginRight = (int) (16 * density);
+            // 86dp (FAB margin) + 56dp (FAB height) + 16dp (Spacing) = 158dp
+            int marginBottom = (int) (158 * density);
+
+            map.getUiSettings().setCompassMargins(0, 0, marginRight, marginBottom);
+
+            // 2. Restore Camera & Observers
             if (savedCameraPosition != null) {
                 map.setCameraPosition(savedCameraPosition);
             }
+
+            // 2. ADDED: Only hide the loader when the physical tiles have finished drawing on screen
+            mapView.addOnDidFinishRenderingFrameListener(new MapView.OnDidFinishRenderingFrameListener() {
+                @Override
+                public void onDidFinishRenderingFrame(boolean b, double v, double v1) {
+                    if (b && loadingOverlay.getVisibility() == View.VISIBLE) {
+                        loadingOverlay.removeCallbacks(hideLoaderRunnable); // Cancel the failsafe timeout
+                        loadingOverlay.post(hideLoaderRunnable); // Trigger the smooth fade out
+                    }
+                }
+            });
 
             observeViewModel(view);
             setupMapClickListener();
@@ -125,11 +163,8 @@ public class MapFragment extends Fragment {
 
         topAppBar.setNavigationOnClickListener(v -> drawer.openDrawer(GravityCompat.START));
 
-
-
         view.findViewById(R.id.btnSearch).setOnClickListener(v -> {
-            SearchBottomSheetFragment sheet = new SearchBottomSheetFragment();
-            // Use getChildFragmentManager() for bottom sheets triggered inside a fragment
+            SearchSurveyBottomSheet sheet = new SearchSurveyBottomSheet();
             sheet.show(getChildFragmentManager(), "SearchBottomSheet");
         });
 
@@ -147,19 +182,16 @@ public class MapFragment extends Fragment {
         });
 
         view.findViewById(R.id.fabFullscreen).setOnClickListener(v -> {
-            // FIXED: Target 'mapContainer' instead of 'mapView'
             ConstraintLayout layout = (ConstraintLayout) view.findViewById(R.id.mapContainer).getParent();
             ConstraintSet set = new ConstraintSet();
             set.clone(layout);
 
             isFullScreen = !isFullScreen;
             if (isFullScreen) {
-                // Expand the container to 100%
                 set.constrainPercentHeight(R.id.mapContainer, 1.0f);
                 view.findViewById(R.id.controlPanel).setVisibility(View.GONE);
                 view.findViewById(R.id.appBarLayout).setVisibility(View.GONE);
             } else {
-                // Shrink the container back to 70%
                 set.constrainPercentHeight(R.id.mapContainer, 0.7f);
                 view.findViewById(R.id.controlPanel).setVisibility(View.VISIBLE);
                 view.findViewById(R.id.appBarLayout).setVisibility(View.VISIBLE);
@@ -180,12 +212,85 @@ public class MapFragment extends Fragment {
             int id = item.getItemId();
             if (id == R.id.nav_settings) {
                 Navigation.findNavController(view).navigate(R.id.action_map_to_appSettings);
-            } else if (id == R.id.nav_map_settings) { // Assumed ID from your nav_menu.xml
+            } else if (id == R.id.nav_map_settings) {
                 Navigation.findNavController(view).navigate(R.id.action_map_to_mapSettings);
             }
             drawer.closeDrawer(GravityCompat.START);
             return true;
         });
+
+        view.findViewById(R.id.fabInfo).setOnClickListener(v -> {
+            if (map == null) return;
+
+            // 1. Handle Vector Street Maps
+            if (!"satellite".equals(currentActiveStyle)) {
+                String providerName;
+                String updateFrequency;
+
+                if ("dark".equals(currentActiveStyle)) {
+                    providerName = "Carto Dark Matter";
+                    updateFrequency = "Monthly to Yearly (Official CARTO releases)";
+                } else {
+                    providerName = "OpenFreeMap Liberty";
+                    updateFrequency = "Weekly (Official OpenFreeMap releases)";
+                }
+
+                new MaterialAlertDialogBuilder(requireContext())
+                        .setTitle(providerName)
+                        .setMessage("Source: © OpenStreetMap contributors.\n\nMap Updated on: " + updateFrequency + "\n\nCadastral Boundaries provided by Vector Bhoomi.")
+                        .setIcon(R.drawable.map)
+                        .setPositiveButton("Close", null)
+                        .show();
+                return;
+            }
+
+            // 2. Handle Satellite Maps via the new Reusable Client
+            Toast.makeText(requireContext(), "Fetching satellite metadata...", Toast.LENGTH_SHORT).show();
+
+            LatLng center = map.getCameraPosition().target;
+            LatLngBounds bounds = map.getProjection().getVisibleRegion().latLngBounds;
+
+            EsriMapClient.fetchCaptureDate(
+                    center.getLatitude(), center.getLongitude(),
+                    bounds.getLonWest(), bounds.getLatSouth(), bounds.getLonEast(), bounds.getLatNorth(),
+                    mapView.getWidth(), mapView.getHeight(),
+                    metadataString -> {
+                        // Display the fully formatted string provided by the Client
+                        if (isAdded() && getContext() != null) {
+                            new MaterialAlertDialogBuilder(requireContext())
+                                    .setTitle("Esri World Imagery")
+                                    .setMessage(metadataString)
+                                    .setIcon(R.drawable.map)
+                                    .setPositiveButton("Close", null)
+                                    .show();
+                        }
+                    }
+            );
+        });
+
+        // 1. Wire the 3 New Bottom Sheets
+        view.findViewById(R.id.btnSearchSurvey).setOnClickListener(v -> {
+            new SearchSurveyBottomSheet().show(getChildFragmentManager(), "SurveySheet");
+        });
+        view.findViewById(R.id.btnSearchPlace).setOnClickListener(v -> {
+            new SearchPlaceBottomSheet().show(getChildFragmentManager(), "PlaceSheet");
+        });
+        view.findViewById(R.id.btnSearchCoord).setOnClickListener(v -> {
+            new SearchCoordBottomSheet().show(getChildFragmentManager(), "CoordSheet");
+        });
+
+        // 2. Updated Fullscreen Logic (Much cleaner now because of wrap_content!)
+        view.findViewById(R.id.fabFullscreen).setOnClickListener(v -> {
+            isFullScreen = !isFullScreen;
+            if (isFullScreen) {
+                view.findViewById(R.id.controlPanel).setVisibility(View.GONE);
+                view.findViewById(R.id.appBarLayout).setVisibility(View.GONE);
+            } else {
+                view.findViewById(R.id.controlPanel).setVisibility(View.VISIBLE);
+                view.findViewById(R.id.appBarLayout).setVisibility(View.VISIBLE);
+            }
+        });
+
     }
 
     private void setupLayers(@NonNull Style style) {
@@ -215,7 +320,6 @@ public class MapFragment extends Fragment {
     }
 
     private void observeViewModel(View view) {
-        // MUST use getViewLifecycleOwner() in Fragments to prevent memory leaks
         viewModel.getMapSettings().observe(getViewLifecycleOwner(), settings -> {
             if (settings == null || map == null) return;
 
@@ -224,34 +328,30 @@ public class MapFragment extends Fragment {
                     AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM;
 
             if (AppCompatDelegate.getDefaultNightMode() != targetNightMode) {
-                // Save the camera right before the theme recreation happens
                 if (map != null) savedCameraPosition = map.getCameraPosition();
                 AppCompatDelegate.setDefaultNightMode(targetNightMode);
             }
 
-//            boolean isDarkTheme = (targetNightMode == AppCompatDelegate.MODE_NIGHT_YES) ||
-//                    (targetNightMode == AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM &&
-//                            (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES);
-
-            // Determine if dark mode is active
-            // Determine Map Style Identity
             boolean isDarkTheme = (targetNightMode == AppCompatDelegate.MODE_NIGHT_YES) ||
                     (targetNightMode == AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM &&
                             (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES);
 
             String targetStyleId = (settings.mapViewType == 1) ? "satellite" : (isDarkTheme ? "dark" : "light");
 
-            // Load Map Style
             if (!targetStyleId.equals(currentActiveStyle)) {
                 currentActiveStyle = targetStyleId;
 
+                // 3. ADDED: Show Loader & Set Failsafe timeout
+                loadingOverlay.setVisibility(View.VISIBLE);
+                loadingOverlay.setAlpha(1f);
+                loadingOverlay.removeCallbacks(hideLoaderRunnable);
+                loadingOverlay.postDelayed(hideLoaderRunnable, 4000); // Failsafe: Force hide after 4 seconds if map gets stuck
+
                 Style.Builder builder;
                 if (settings.mapViewType == 1) {
-                    // SATELLITE FIX: Hardcoding the exact JSON guarantees MapLibre sets the tileSize to 256
                     String esriJson = "{\"version\": 8,\"sources\": {\"esri\": {\"type\": \"raster\",\"tiles\": [\"https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}\"],\"tileSize\": 256}},\"layers\": [{\"id\": \"satellite\",\"type\": \"raster\",\"source\": \"esri\"}]}";
                     builder = new Style.Builder().fromJson(esriJson);
                 } else {
-                    // VECTOR STREET THEMES FIX: Pointing Dark Mode to Carto's reliable vector servers
                     String uri = isDarkTheme ? "https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json"
                             : "https://tiles.openfreemap.org/styles/liberty";
                     builder = new Style.Builder().fromUri(uri);
@@ -267,13 +367,18 @@ public class MapFragment extends Fragment {
                         if (src != null) src.setGeoJson(currentGeoJson);
                     }
                     applySettingsToStyle(s, settings);
+                    // Loader is intentionally NOT hidden here. The rendering listener will handle it!
                 });
             } else {
                 map.getStyle(s -> {
-                    if (s.isFullyLoaded()) applySettingsToStyle(s, settings);
+                    if (s.isFullyLoaded()) {
+                        applySettingsToStyle(s, settings);
+                    }
+                    // Instantly hide loader if we are just tweaking colors/widths
+                    loadingOverlay.removeCallbacks(hideLoaderRunnable);
+                    loadingOverlay.setVisibility(View.GONE);
                 });
             }
-
         });
 
         viewModel.getHighlightGeoJson().observe(getViewLifecycleOwner(), geoJson -> {
@@ -334,12 +439,28 @@ public class MapFragment extends Fragment {
             LocationComponent locationComponent = map.getLocationComponent();
             locationComponent.activateLocationComponent(LocationComponentActivationOptions.builder(requireContext(), loadedMapStyle).build());
             locationComponent.setLocationComponentEnabled(true);
-            // locationComponent.setCameraMode(CameraMode.TRACKING);
-            locationComponent.setCameraMode(CameraMode.NONE); // // This stops the map from dragging you back to your GPS location every time a menu closes.
+            locationComponent.setCameraMode(CameraMode.NONE);
             locationComponent.setRenderMode(RenderMode.COMPASS);
         }
     }
 
+    //---
+    private void showDialogOnMainThread(String title, String message) {
+        new Handler(Looper.getMainLooper()).post(() -> {
+            if (isAdded() && getContext() != null) {
+                new MaterialAlertDialogBuilder(requireContext())
+                        .setTitle(title)
+                        .setMessage(message)
+                        .setIcon(android.R.drawable.ic_dialog_map)
+                        .setPositiveButton("Close", null)
+                        .show();
+            }
+        });
+    }
+
+
+
+    //--
     private void setupMapClickListener() {
         map.addOnMapClickListener(point -> {
             PointF pixel = map.getProjection().toScreenLocation(point);
@@ -362,7 +483,6 @@ public class MapFragment extends Fragment {
         });
     }
 
-    // --- Mandatory MapLibre Lifecycle ---
     @Override public void onStart() { super.onStart(); if (mapView != null) mapView.onStart(); }
     @Override public void onResume() { super.onResume(); if (mapView != null) mapView.onResume(); }
     @Override public void onPause() { super.onPause(); if (mapView != null) mapView.onPause(); }
@@ -373,16 +493,21 @@ public class MapFragment extends Fragment {
     public void onDestroyView() {
         super.onDestroyView();
 
-        // SAVE CAMERA POSITION BEFORE DESTROYING THE VIEW
         if (map != null) {
             savedCameraPosition = map.getCameraPosition();
         }
 
-        // Reset the style tracker so it forces a redraw when you return
         currentActiveStyle = "";
+
+        // Remove pending callbacks to prevent memory leaks
+        if (loadingOverlay != null) {
+            loadingOverlay.removeCallbacks(hideLoaderRunnable);
+        }
+
         if (mapView != null) {
-            mapView.onDestroy(); // CRITICAL for Fragments to free GPU memory
+            mapView.onDestroy();
             mapView = null;
         }
     }
 }
+

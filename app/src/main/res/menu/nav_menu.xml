@@ -4,13 +4,13 @@
     <group android:checkableBehavior="single">
         <item
             android:id="@+id/nav_home"
-            android:icon="@android:drawable/ic_menu_mapmode"
+            android:icon="@drawable/globe_asia"
             android:title="Map View"
             android:checked="true"/>
 
         <item
             android:id="@+id/nav_offline"
-            android:icon="@android:drawable/ic_menu_save"
+            android:icon="@drawable/offline_pin"
             android:title="Offline Maps" />
     </group>
 
@@ -18,18 +18,18 @@
         <menu>
             <item
                 android:id="@+id/nav_settings"
-                android:icon="@android:drawable/ic_menu_manage"
+                android:icon="@drawable/dark_mode"
                 android:title="App Theme Settings" />
 
             <!-- ADDED THIS MISSING ID -->
             <item
                 android:id="@+id/nav_map_settings"
-                android:icon="@android:drawable/ic_menu_preferences"
+                android:icon="@drawable/colors"
                 android:title="Map Style Settings" />
 
             <item
                 android:id="@+id/nav_about"
-                android:icon="@android:drawable/ic_menu_info_details"
+                android:icon="@drawable/info"
                 android:title="About Vector Bhoomi" />
         </menu>
     </item>
